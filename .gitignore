@@ -1,0 +1,35 @@
+# Credentials and state copied from SD cards
+.local/
+.env
+.env.*
+*.key*
+*.dpapi
+networks.json*
+theme.txt
+.reader*.json
+kdesk_faces/
+DCIM/
+*.start
+*.installing
+*.log
+/board/*check_*.jpg
+/books/*
+!/books/山湖来信.txt
+
+# Local backups, builds and generated screenshots
+*.zip
+/preview/
+/tools/device_backup*/
+/tools/local_translator/packages/
+*.argosmodel
+*.kmodel
+
+# Host environment
+__pycache__/
+*.py[cod]
+*.mpy
+.venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

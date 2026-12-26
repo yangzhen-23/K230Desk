@@ -1,0 +1,36 @@
+KPU CHECK START ['album', 'scan', 'ocr', 'translate', 'calc', 'paint', 'classify', 'detect', 'face', 'hands', 'wifi', 'app_counter']
+INFER detect test 0 1136 ms 4 ['\u4eba', '\u4eba', '\u4eba', '\u98de\u76d8']
+INFER detect test 1 92 ms 4 ['\u4eba', '\u4eba', '\u4eba', '\u98de\u76d8']
+heap 3876096
+INFER classify test 0 777 ms 2 [('\u4eba', 0.8852539), ('\u98de\u76d8', 0.425293)]
+INFER classify test 1 92 ms 2 [('\u4eba', 0.8852539), ('\u98de\u76d8', 0.425293)]
+heap 3876096
+INFER classify test_apple 0 496 ms 3 [('\u82f9\u679c', 0.9999417), ('\u9999\u8549', 5.77249e-05), ('\u6a59\u5b50', 5.919165e-07)]
+INFER classify test_apple 1 58 ms 3 [('\u82f9\u679c', 0.9999417), ('\u9999\u8549', 5.77249e-05), ('\u6a59\u5b50', 5.919165e-07)]
+heap 3876096
+INFER face test 0 586 ms 1 ('single feature', True)
+INFER face test 1 68 ms 1 ('single feature', True)
+heap 3868480
+INFER hands test 0 2611 ms 3 [('\u5f20\u638c', 21), ('\u6211\u7231\u4f60', 21), ('\u5f20\u638c', 21)]
+INFER hands test 1 236 ms 3 [('\u5f20\u638c', 21), ('\u6211\u7231\u4f60', 21), ('\u5f20\u638c', 21)]
+heap 3836384
+KPU CHECK DONE
+Network 未连接，稍后重试 (2018, 1, 1, 0, 0)
+KPU CHECK START ['album', 'scan', 'ocr', 'translate', 'calc', 'paint', 'classify', 'detect', 'face', 'hands', 'wifi', 'app_counter']
+INFER detect test 0 1161 ms 4 ['\u4eba', '\u4eba', '\u4eba', '\u98de\u76d8']
+INFER detect test 1 92 ms 4 ['\u4eba', '\u4eba', '\u4eba', '\u98de\u76d8']
+heap 3875520
+INFER classify test 0 777 ms 2 [('\u4eba', 0.887207), ('\u98de\u76d8', 0.425293)]
+INFER classify test 1 92 ms 2 [('\u4eba', 0.887207), ('\u98de\u76d8', 0.425293)]
+heap 3875520
+INFER classify test_apple 0 496 ms 3 [('\u82f9\u679c', 0.9999417), ('\u9999\u8549', 5.77249e-05), ('\u6a59\u5b50', 5.919165e-07)]
+INFER classify test_apple 1 59 ms 3 [('\u82f9\u679c', 0.9999417), ('\u9999\u8549', 5.77249e-05), ('\u6a59\u5b50', 5.919165e-07)]
+heap 3875520
+INFER face test 0 590 ms 1 ('single feature', True)
+INFER face test 1 65 ms 1 ('single feature', True)
+heap 3867904
+INFER hands test 0 2541 ms 2 [('\u5f20\u638c', 21), ('\u5f20\u638c', 21)]
+INFER hands test 1 183 ms 2 [('\u5f20\u638c', 21), ('\u5f20\u638c', 21)]
+heap 3835360
+KPU CHECK DONE
+Network 北京时间已同步 (2026, 12, 26, 16, 59)

@@ -1,0 +1,22 @@
+Ocean hardware check
+key configured True
+home home sprites True
+wave home sprites True
+walk home sprites True
+sea assistant sprites True
+sea strips True frame ms 18
+other assistant sprites True
+mock reply True
+games home sprites True
+gomoku app_gomoku sprites True
+stones 2
+snake app_snake sprites True
+snake moved (10, 6)
+en translate sprites True
+record translate sprites True
+mic bytes 112640 nonzero True
+transcript True
+zh translate sprites True
+done 3883168
+tls api True False
+TLS OK readline True
