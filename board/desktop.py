@@ -6,15 +6,13 @@ import time
 
 from desk_ui import UI, WHITE, BLACK, inside
 from clocks import Clocks
-from whale import Companion
+from pier import Home, weekday
+from sea import Sea
 from vision import Vision
 import connectivity as online
-from layout import DOCK, DOCK_X, GRID, FIRST
 
 ROOT = "/sdcard/kdesk"
-SECOND = ("classify", "detect", "face", "hands", "wifi", "app_counter")
-GAMES = ("app_gomoku", "app_snake")
-FULL = ("camera", "scan", "album", "ocr", "assistant") + SECOND[:4]
+FULL = ("camera", "scan", "album", "ocr", "assistant", "weather") + ("classify", "detect", "face", "hands")
 # Identifier, title, module, class, short icon label, icon tint
 BLUE = (0, 113, 240)
 TEAL = (0, 151, 145)
@@ -29,6 +27,7 @@ APPS = (
     ("clock", "时钟", "clocks", "ClockApp", "秒", (32, 39, 61)),
     ("calc", "计算器", "utilities", "CalculatorApp", "+", ORANGE),
     ("paint", "画板", "utilities", "PaintApp", "绘", (212, 80, 68)),
+    ("weather", "天气", "weather_app", "WeatherApp", "晴", TEAL),
     ("classify", "物体识别", "ai_view", "ClassifyApp", "物", (109, 75, 225)),
     ("detect", "物体检测", "ai_view", "DetectApp", "框", TEAL),
     ("face", "人脸识别", "ai_view", "FaceApp", "脸", BLUE),
@@ -73,143 +72,6 @@ def extensions():
     return result
 
 
-def weekday(year, month, day):
-    # RTC and mktime use different weekday numbering on CanMV v1.8.
-    offsets = (0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4)
-    if month < 3:
-        year -= 1
-    return "日一二三四五六"[(year+year//4-year//100+year//400+offsets[month-1]+day) % 7]
-
-
-class Home:
-    interval = 1500
-
-    def __init__(self, desk):
-        self.desk = desk
-        for entry in extensions():
-            desk.apps[entry[0]] = entry
-        self.items = [item[0] for item in APPS if item[0] not in DOCK]
-        if "app_counter" in desk.apps:
-            self.items.append("app_counter")
-        self.items.extend(key for key in GAMES if key in desk.apps)
-        self.items.extend(sorted(key for key in desk.apps
-                                 if key.startswith("app_") and key not in GAMES and key != "app_counter"))
-        self.count = (len(self.items)+5)//6
-        desk.index = min(desk.index, self.count-1)
-        self.origin = None
-        self.fish = Companion(desk, ROOT)
-
-    def dots(self):
-        n = min(self.count, 9)
-        start = max(0, min(self.count-n, self.desk.index-n//2))
-        return [(start+i, 568+(2*i-n+1)*15) for i in range(n)]
-
-    def draw(self, u):
-        d = self.desk
-        if d.paper is not None:
-            u.img.draw_image(d.paper, 0, 0)
-        else:
-            u.rect(0, 0, 800, 480, (33, 63, 112))
-            u.text(30, 43, "YZ", 26, WHITE)
-            for x, name in zip(DOCK_X, DOCK):
-                u.button(x-48, 348, 96, 95, d.apps[name][1], size=19)
-        if d.index == 0 and d.grid is not None and tuple(self.items[:6]) == FIRST:
-            u.img.draw_image(d.grid, 376, 78)
-        elif (d.index == 1 and d.ai_grid is not None and tuple(self.items[6:12]) == SECOND
-              and d.apps["app_counter"][1] == "计数器"):
-            u.img.draw_image(d.ai_grid, 376, 78)
-        elif d.index == 2 and d.games_grid is not None and tuple(self.items[12:]) == GAMES:
-            u.img.draw_image(d.games_grid, 376, 78)
-        else:
-            for i, name in enumerate(self.items[d.index*6:d.index*6+6]):
-                entry = d.apps[name]
-                x, y = GRID[i]
-                u.rect(x-29, y-27, 58, 58, (37, 43, 76), 16)
-                u.rect(x-29, y-29, 58, 58, entry[5], 16)
-                if name == "wifi":
-                    for k in range(4):
-                        h = 9+6*k
-                        u.rect(x-16+k*9, y+14-h, 6, h, WHITE, 2)
-                elif name == "app_counter":
-                    u.text(x, y, "+1", 26, WHITE, "center")
-                else:
-                    u.text(x, y, entry[4], 25, WHITE, "center")
-                u.text(x, y+44, entry[1], 17, WHITE, "center")
-        if self.count > 1:
-            for page, x in self.dots():
-                active = page == d.index
-                u.circle(x, 295, 5 if active else 4, WHITE if active else (147, 161, 196))
-        year, month, day, hour, minute = time.localtime()[:5]
-        if year < 2024:
-            elapsed = d.uptime // 60000
-            now = "%02d:%02d" % (elapsed//60, elapsed%60)
-            date = "运行时长   点此校时"
-        else:
-            now = "%02d:%02d" % (hour, minute)
-            date = "%d月%d日   星期%s" % (month, day, weekday(year, month, day))
-        u.text(33, 135, now, 100, WHITE)
-        u.text(43, 208, date, 25, WHITE)
-        indicator = (79, 251, 172) if online.ifconnected() else (194, 207, 234)
-        if online.busy():
-            indicator = (255, 202, 100)
-        u.circle(697, 38, 5, indicator)
-        u.text(712, 38, "Wi-Fi", 21, WHITE)
-        if d.clock.counting:
-            from clocks import as_time
-            u.button(40, 255, 210, 52, "倒计时  "+as_time(d.clock.left+999), BLACK, WHITE, 20)
-
-        self.fish.draw(u)
-        self.interval = self.fish.interval
-
-    def tap(self, x, y):
-        if self.fish.tap(x,y):
-            return
-        if y < 66:
-            if x >= 651:
-                self.desk.open("wifi")
-            elif x < 105:
-                self.desk.open("settings")
-        elif x < 340 and y < 238:
-            self.desk.open("date")
-        elif 335 <= y < 465 and 192 <= x < 608:
-            self.desk.open(DOCK[(x-192)//104])
-        elif self.desk.clock.counting and inside(x, y, 40, 255, 210, 52):
-            self.desk.clock.tab = 1
-            self.desk.open("clock")
-        elif 366 <= x <= 770 and 68 <= y <= 315:
-            # Do not launch an app on finger-down: this may be a swipe.
-            self.origin = self.last = (x, y)
-
-    def move(self, x, y):
-        self.fish.move(x,y)
-        if self.origin:
-            self.last = x, y
-
-    def release(self):
-        self.fish.release()
-        if not self.origin:
-            return
-        x, y = self.origin
-        self.origin = None
-        dx, dy = self.last[0]-x, self.last[1]-y
-        if abs(dx) >= 44 and abs(dx) > abs(dy):
-            goal = self.desk.index + (1 if dx < 0 else -1)
-            self.desk.index = max(0, min(goal, self.count-1))
-        elif max(abs(dx), abs(dy)) <= 15:
-            if y >= 279:
-                for page, cx in self.dots():
-                    if abs(x-cx) < 15:
-                        self.desk.index = page
-                        return
-            else:
-                for i, (cx, cy) in enumerate(GRID):
-                    if abs(x-cx) <= 57 and cy-39 <= y <= cy+56:
-                        pos = self.desk.index*6+i
-                        if pos < len(self.items):
-                            self.desk.open(self.items[pos])
-                        return
-
-
 class Desk:
     def __init__(self, screen):
         self.ui = UI(screen)
@@ -217,17 +79,18 @@ class Desk:
         self.apps = {a[0]: a for a in APPS + (DATE, ASSISTANT)}
         self.root = ROOT
         self.clock = Clocks()
+        self.wait_for_tap = False
         self.uptime = 0
         self.draft = ""
         self.message = ""
         self.msg_time = 0
         self.name = "home"
-        self.index = 0
-        self.grid = self.ai_grid = self.games_grid = None
+        for entry in extensions():
+            self.apps[entry[0]] = entry
+        self.sea = None
         self.page = Home(self)
         self.dirty = True
         self.since_draw = 0
-        self.paper = None
         try:
             with open(ROOT+"/theme.txt", "r") as f:
                 self.ui.theme(f.read(8).strip() == "night")
@@ -236,18 +99,19 @@ class Desk:
         self.load_paper()
 
     def load_paper(self):
-        import image
-        self.grid = self.ai_grid = self.games_grid = None
-        self.paper = None
+        self.sea = None
         gc.collect()
         try:
-            path = ROOT + ("/night" if self.ui.dark else "/dawn")
-            self.paper = image.Image(path+".jpg").to_rgb565()
-            self.grid = image.Image(path+"_grid.jpg").to_rgb565()
-            self.ai_grid = image.Image(path+"_ai.jpg").to_rgb565()
-            self.games_grid = image.Image(path+"_games.jpg").to_rgb565()
+            self.sea = Sea(self.root, self.ui.dark)
         except Exception as error:
             report(error)
+
+    def background(self, u):
+        if self.sea:
+            self.sea.draw(u, self.uptime)
+        else:
+            u.rect(0,0,800,480,(41,98,139))
+            u.rect(0,345,800,135,(211,157,98))
 
     def set_theme(self, dark):
         self.ui.theme(dark)
@@ -284,6 +148,9 @@ class Desk:
 
     def open(self, name, *args):
         self.close()
+        if self.sprites is not None and name!="assistant":
+            self.sprites.clear()
+            gc.collect()
         self.name = name
         print("YZ >", name)
         info = self.apps[name]
@@ -295,8 +162,13 @@ class Desk:
         if self.clock.alert:
             if action == "tap" and inside(x, y, 300, 252, 200, 62):
                 self.clock.alert = False
+                self.wait_for_tap = True
                 self.dirty = True
             return
+        if self.wait_for_tap:
+            if action != "tap":
+                return
+            self.wait_for_tap = False
         if action == "tap":
             if self.name != "home" and inside(x, y, 10, 4, 114, 64):
                 self.home()
@@ -318,14 +190,16 @@ class Desk:
         was_alert = self.clock.alert
         self.clock.step(delta)
         if was_alert != self.clock.alert:
+            if self.clock.alert and hasattr(self.page, "cancel_touch"):
+                self.page.cancel_touch()
             self.dirty = True
         if self.msg_time:
             self.msg_time = max(self.msg_time-delta, 0)
             if not self.msg_time:
                 self.message = ""
                 self.dirty = True
-        if self.name == "home" and not self.clock.alert:
-            self.page.fish.tick()
+        if self.name in ("home","assistant","weather") and not self.clock.alert:
+            self.page.tick()
         interval = getattr(self.page, "interval", 0)
         if interval and self.since_draw >= interval and not self.clock.alert:
             self.dirty = True
@@ -336,7 +210,7 @@ class Desk:
         if not full and self.name != "home":
             u.header(self.apps[self.name][1])
         self.page.draw(u)
-        if self.name != "home":
+        if self.name not in ("home", "assistant"):
             u.back(full)
         if self.clock.alert:
             u.rect(183, 148, 434, 190, u.line, 29)
@@ -391,13 +265,15 @@ def run():
         desk = Desk(screen)
         diagnostic = None
         try:
+            with open(ROOT + "/oceancheck.start", "rb") as marker:
+                display_only = marker.read(32).strip() == b"K230Desk 2D pet check"
             os.remove(ROOT + "/oceancheck.start")
         except OSError:
             pass
         else:
             try:
                 import ocean_test
-                ocean_test.run(desk)
+                ocean_test.run(desk, display_only)
             except Exception as error:
                 report(error)
                 desk.home()

@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 BASE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(BASE/"board"), str(BASE/"board/apps")]
 import desktop
+import pier
 desktop.ROOT = str(BASE/"board")
 
 
@@ -57,57 +58,74 @@ class Screen:
 
 
 def preview():
-    desktop.time = SimpleNamespace(localtime=lambda: (2026,12,26,7,12,0))
+    pier.time = SimpleNamespace(localtime=lambda: (2026,12,26,7,12,0))
     desktop.online.ifconnected = lambda: True
     screen = Screen()
     sys.modules['image'] = SimpleNamespace(Image=load_image,RGB565=1)
     desk = desktop.Desk(screen)
     out = BASE / "preview"
     out.mkdir(exist_ok=True)
-    desk.step(390)
-    for dark,name in ((True,"night"),(False,"home")):
-        desk.ui.theme(dark)
-        desk.load_paper()
-        for index in range(desk.page.count):
-            desk.index = index
-            desk.draw()
-            screen.frame.save(out/(name+("" if index==0 else "_"+str(index+1))+".jpg"),
-                              subsampling=0,quality=96)
-
-
     def snapshot(name):
         desk.draw()
         screen.frame.save(out/(name+".jpg"),quality=95,subsampling=0)
 
+    def tap(x,y):
+        desk.touch("tap",x,y)
+        desk.touch("release",x,y)
+
+    desk.step(535)
+    snapshot("home")
+    desk.ui.theme(True)
+    desk.load_paper()
+    desk.step(4000)
+    snapshot("night")
+    desk.page.menu("vision")
+    desk.step(1500)
+    snapshot("vision")
+    desk.page.menu("games")
+    desk.step(850)
+    snapshot("games")
+    desk.page.menu("play")
+    desk.step(900)
+    snapshot("play")
     for name in ("app_gomoku","app_snake","translate"):
         desk.open(name)
-        if name=="app_gomoku":
-            for x,y in ((232,268),(257,268),(257,243)):
-                desk.touch("tap",x,y)
-                desk.touch("release",0,0)
-                desk.step(300)
-                desk.draw()
         snapshot(name)
     desk.home()
-    desk.index = 0
+    desk.page.say("听说你在找我？",3000)
     frames = []
-    for i in range(126):
-        if i in (3,43,46):
-            desk.touch("tap",90,425)
+    for i in range(214):
+        if i == 6:
+            tap(400,255)
+        if i == 52:
+            desk.touch("tap",400,255)
+        if 52 < i <= 60:
+            desk.touch("move",400-(i-52)*24,255-(i-52)*14)
+        if i == 61:
             desk.touch("release",0,0)
-        if i == 94:
-            desk.page.show("大海为什么是蓝色的？","你说")
-            desk.page.question = "大海为什么是蓝色的？"
-        if i == 104:
-            desk.page.pending = [("阳光照进海水时，红光很快被吸收，蓝光能传播得更远。部分蓝光散射回你的眼睛，海面就呈现出蓝色。","")]
+        if i == 87:
+            desk.page.menu("play")
+        if i == 105:
+            tap(610,76)
         if i == 114:
-            desk.touch("tap",710,35)
-        desk.step(80)
+            tap(448,147)
+        if i == 150:
+            desk.open("assistant")
+        if i == 163:
+            desk.page.question="大海为什么是蓝色的？"
+            desk.page.show(desk.page.question,"你说")
+        if i == 176:
+            desk.page.fish.play("think")
+            desk.page.pending=[]
+            desk.page.show("让我想一想…","大肥鱼")
+        if i == 193:
+            desk.page.pending=[("阳光照进海水时，红光很快被吸收，蓝光能传播得更远。部分蓝光散射回你的眼睛，海面就呈现出蓝色。","")]
+        desk.step(90)
         desk.draw()
-        if i in (18,91,100,110,121):
-            snapshot({18:"wave",91:"ocean",100:"question",110:"answer",121:"starlight"}[i])
+        if i in (27,72,140,155,170,206):
+            snapshot({27:"wave",72:"toss",140:"bubbles",155:"ocean",170:"question",206:"answer"}[i])
         frames.append(screen.frame.copy())
-    frames[0].save(out/"whale.gif",save_all=True,append_images=frames[1:],loop=0,duration=80)
+    frames[0].save(out/"whale.gif",save_all=True,append_images=frames[1:],loop=0,duration=90)
 
 
 if __name__ == "__main__":

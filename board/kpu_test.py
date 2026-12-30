@@ -87,10 +87,11 @@ def samples(desk):
     camera = desk.vision
     try:
         desk.vision = Sample()
-        desk.index = 1
+        desk.page.menu("vision")
+        desk.step(350)
         desk.draw()
         Display.show_image(desk.ui.img)
-        log("KPU CHECK START", desk.page.items)
+        log("KPU CHECK START", desk.page.groups[1])
         cases = (("detect", "test"), ("classify", "test"),
                  ("classify", "test_apple", None, True),
                  ("face", "test", (145, 203, 150, 90)),
@@ -108,7 +109,6 @@ def samples(desk):
         log("KPU CHECK DONE")
     finally:
         desk.home()
-        desk.index = 0
         desk.vision = camera
 
 

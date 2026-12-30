@@ -5,6 +5,7 @@
 *.key*
 *.dpapi
 networks.json*
+weather_city*.json
 theme.txt
 .reader*.json
 kdesk_faces/

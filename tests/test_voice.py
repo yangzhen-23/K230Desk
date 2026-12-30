@@ -3,6 +3,7 @@
 import io
 import json
 from pathlib import Path
+import struct
 import sys
 from types import SimpleNamespace
 import unittest
@@ -14,6 +15,11 @@ sys.path.insert(0, str(ROOT / "board"))
 import deepseek
 import translate
 import voice_input as voice
+
+
+def frame(amplitude=0, left=0, bias=0):
+    """One 40 ms stereo block with independent channel and DC levels."""
+    return struct.pack("<hhhh", left, bias+amplitude, -left, bias-amplitude) * 320
 
 
 class DeepSeekTests(unittest.TestCase):
@@ -133,6 +139,127 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(rec.poll(), "蓝鲸")
         self.assertIsNone(rec.poll())
         self.assertFalse(rec.active)
+
+    def test_auto_keeps_word_edges_and_short_pauses_across_reads(self):
+        ambient = frame(180, left=14000, bias=500)
+        word = frame(2400, bias=500)
+        audio = ambient*30 + word*8 + ambient*12 + word*6 + ambient*24
+        # Firmware may split a sample between reads or return multiple blocks.
+        self.stream.read.side_effect = [audio[i:i+4901] for i in range(0, len(audio), 4901)]
+        rec = voice.Recorder()
+        rec.start("auto")
+        self.run_job()
+        self.assertEqual(rec.poll(), "蓝鲸")
+        self.assertEqual(bytes(self.asr.call_args.args[0]),
+                         ambient*6 + word*8 + ambient*12 + word*6 + ambient*8)
+        self.stream.close.assert_called_once()
+        self.assertEqual(rec.level, 0)
+
+    def test_auto_accepts_immediate_voice_and_updates_live_meter(self):
+        rec = voice.Recorder()
+        rec.start("auto")
+        readings = []
+        samples = iter([frame(2100)]*10 + [frame(8)]*20)
+
+        def read():
+            readings.append((rec.level, rec.heard))
+            return next(samples)
+
+        self.stream.read.side_effect = read
+        self.run_job()
+        self.assertEqual(rec.poll(), "蓝鲸")
+        self.assertEqual(self.stream.read.call_count, 30)
+        self.assertGreater(readings[5][0], 50)
+        self.assertTrue(readings[-1][1])
+        self.assertLess(readings[-1][0], readings[5][0])
+        self.assertEqual(len(self.asr.call_args.args[0]), 18 * voice._FRAME)
+
+    def test_auto_does_not_submit_silence_noise_or_brief_bumps(self):
+        for ambient in (frame(), frame(220, bias=-750), frame(left=10000)):
+            with self.subTest(ambient=ambient[:4]):
+                self.stream.read.reset_mock()
+                self.stream.read.side_effect = [ambient]*20 + [frame(6000)]*2 + [ambient]*103
+                rec = voice.Recorder()
+                rec.start("auto")
+                self.run_job()
+                self.assertIsNone(rec.poll())
+                self.assertIn("没听清", rec.status)
+                self.assertFalse(rec.active)
+                self.assertEqual(self.stream.read.call_count, 125)
+                self.asr.assert_not_called()
+
+    def test_auto_continuous_speech_still_stops_at_ten_seconds(self):
+        self.stream.read.side_effect = [frame()]*4 + [frame(2000)]*246
+        rec = voice.Recorder()
+        rec.start("auto")
+        self.run_job()
+        self.assertEqual(rec.poll(), "蓝鲸")
+        self.assertEqual(len(self.asr.call_args.args[0]), deepseek.MAX_AUDIO)
+
+    def test_zero_filled_start_and_clicks_do_not_reset_the_silence_timer(self):
+        ambient = frame(230)
+        self.stream.read.side_effect = ([frame()]*2 + [ambient]*122 + [frame(3000)]*6
+                                        + [ambient]*12 + [frame(7000)] + [ambient]*7)
+        rec = voice.Recorder()
+        rec.start("auto")
+        self.run_job()
+        self.assertEqual(rec.poll(), "蓝鲸")
+        self.assertEqual(self.stream.read.call_count, 150)
+        self.assertEqual(len(self.asr.call_args.args[0]), 20 * voice._FRAME)
+
+    def test_startup_failure_and_cancel_before_capture_release_the_device(self):
+        rec = voice.Recorder()
+        with patch("_thread.start_new_thread", side_effect=MemoryError):
+            rec.start("auto")
+        self.assertFalse(rec.active)
+        self.assertIn("启动失败", rec.status)
+        rec.start("auto")
+        rec.close()
+        self.run_job()
+        self.device.open.assert_not_called()
+        self.assertIsNone(voice._owner)
+        self.asr.assert_not_called()
+
+    def test_manual_stop_during_auto_and_retry_after_asr_error(self):
+        rec = voice.Recorder()
+        self.asr.side_effect = [deepseek.ServiceError("暂时离线"), "相机"]
+
+        def read():
+            if rec.heard:
+                rec.stop()
+            return frame(2300) if self.stream.read.call_count % 8 >= 5 else frame()
+
+        self.stream.read.side_effect = read
+        rec.start("auto")
+        self.run_job()
+        self.assertIsNone(rec.poll())
+        self.assertEqual(rec.status, "暂时离线")
+        self.assertFalse(rec.active)
+        rec.start("auto")
+        self.assertFalse(rec.heard)
+        self.run_job()
+        self.assertEqual(rec.poll(), "相机")
+        self.assertEqual(self.stream.read.call_count, 16)
+        self.assertEqual(self.stream.close.call_count, 2)
+
+    def test_cancel_during_asr_discards_late_result_and_allows_retry(self):
+        rec = voice.Recorder()
+
+        def late_result(pcm, cancelled):
+            rec.close()
+            self.assertTrue(cancelled())
+            return "忽略"
+
+        self.asr.side_effect = late_result
+        self.stream.read.side_effect = ([frame()]*5 + [frame(1900)]*5 + [frame()]*20)*2
+        rec.start("auto")
+        self.run_job()
+        self.assertIsNone(rec.poll())
+        self.assertFalse(rec.active)
+        self.asr.side_effect = None
+        rec.start("auto")
+        self.run_job()
+        self.assertEqual(rec.poll(), "蓝鲸")
 
     def test_cancel_mid_recording_never_sends(self):
         rec = voice.Recorder()

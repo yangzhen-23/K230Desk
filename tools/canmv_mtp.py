@@ -75,7 +75,12 @@ def collect(target):
     data = target.read("kdesk/oceancheck.log")
     (output/"oceancheck.log").write_bytes(data)
     print(data.decode("utf-8","replace"))
+    # The card may still contain screenshots from a previous full check.
+    captured = {line.split()[0] for line in data.decode("utf-8","replace").splitlines()
+                if " sprites " in line}
     for scene in ("home","wave","walk","sea","other","games","gomoku","snake","en","record","zh"):
+        if scene not in captured:
+            continue
         filename = "oceancheck_"+scene+".jpg"
         if filename in names:
             (output/filename).write_bytes(target.read("kdesk/"+filename))

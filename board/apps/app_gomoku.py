@@ -146,6 +146,9 @@ class App:
     def release(self):
         if self.target is not None:
             self.play(self.target)
+        self.cancel_touch()
+
+    def cancel_touch(self):
         self.aiming = False
         self.target = None
 

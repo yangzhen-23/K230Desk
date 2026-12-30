@@ -30,34 +30,33 @@ def tap(desk,x,y):
 def walk(desk):
     desk.step(500)
     capture(desk,"home")
-    tap(desk,94,420)
-    desk.step(470)
-    desk.step(1080)
+    tap(desk,400,265)
+    desk.step(390)
+    desk.step(1290)
     capture(desk,"wave")
-    desk.step(1500)
-    desk.draw()
-    tap(desk,94,420)
+    desk.page.fish.play("walk",620)
+    desk.step(421)
+    capture(desk,"walk")
+    desk.step(980)
+    tap(desk,620,265)
     desk.step(180)
-    tap(desk,94,420)
-    for i in range(33):
-        desk.step(95)
-        desk.draw()
-        Display.show_image(desk.ui.img)
-        if i==13:
-            capture(desk,"walk")
-        time.sleep_ms(30)
+    tap(desk,620,265)
+    desk.step(520)
     assert desk.name=="assistant"
     capture(desk,"sea")
-    tap(desk,719,32)
+    desk.ui.theme(not desk.ui.dark)
+    desk.load_paper()
     t = time.ticks_ms()
     for _ in range(8):
         desk.step(80)
         desk.draw()
         Display.show_image(desk.ui.img)
-    log("sea strips",desk.page.sea.strips,"frame ms",time.ticks_diff(time.ticks_ms(),t)//8)
+    log("sea strips",desk.sea.strips,"frame ms",time.ticks_diff(time.ticks_ms(),t)//8)
     capture(desk,"other")
+    desk.ui.theme(not desk.ui.dark)
+    desk.load_paper()
     desk.page.question="hello"
-    tap(desk,640,410)
+    tap(desk,620,426)
     for _ in range(30):
         time.sleep_ms(40)
         desk.step(40)
@@ -65,13 +64,25 @@ def walk(desk):
         if desk.page.pending is None:
             break
     log("mock reply",desk.page.lines==["OK"])
+    desk.page.question="打开图书"
+    tap(desk,620,426)
+    log("reader command",desk.name=="reader")
     tap(desk,45,33)
+    for name in ("sleep","cube","bubbles","read_pose","dance"):
+        desk.page.fish.play(name)
+        desk.step(3200)
+        if name=="sleep":
+            desk.step(1000)
+        desk.draw()
+        log(name,desk.page.fish.frame, bool(desk.sprites),gc.mem_free())
 
 
 def games(desk):
-    tap(desk,598,295)
+    tap(desk,206,430)
+    desk.step(1100)
+    tap(desk,570,80)
     capture(desk,"games")
-    tap(desk,438,116)
+    tap(desk,444,144)
     tap(desk,232,268)
     desk.step(500)
     capture(desk,"gomoku")
@@ -80,8 +91,9 @@ def games(desk):
 
 
 def snake(desk):
-    tap(desk,598,295)
-    tap(desk,568,116)
+    desk.open("assistant")
+    desk.page.question="玩贪吃蛇"
+    tap(desk,620,426)
     tap(desk,583,420)
     desk.step(300)
     desk.draw()
@@ -100,7 +112,6 @@ def stub(path,kind,parts,cancelled=None):
 
 
 def audio(desk):
-    desk.index=0
     desk.open("translate","Hello")
     capture(desk,"en")
     tap(desk,606,28)
@@ -136,16 +147,22 @@ def check_connection():
         log("TLS error",type(ex),ex)
 
 
-def run(desk):
+def run(desk, display_only=False):
+    uptime = desk.uptime
+    taps = getattr(desk, "pet_taps", 0)
+    dark = desk.ui.dark
     with open(ROOT+".log","w") as f:
         f.write("Ocean hardware check\n")
+    log("mode", "display" if display_only else "full")
     ready, send = deepseek.check_ready, deepseek._post
     deepseek._post = stub
     deepseek.check_ready = lambda: None
     try:
-        log("key configured",bool(deepseek._key()))
-        for check in (walk,games,snake,audio):
-            desk.index=0
+        checks = (walk,games,snake)
+        if not display_only:
+            log("key configured",bool(deepseek._key()))
+            checks += (audio,)
+        for check in checks:
             desk.home()
             try:
                 check(desk)
@@ -156,11 +173,17 @@ def run(desk):
     finally:
         deepseek._post = send
         deepseek.check_ready = ready
-        desk.index=0
         desk.draft=""
         desk.translator_lang="en"
+        desk.uptime = uptime
+        desk.pet_taps = taps
+        if desk.ui.dark != dark:
+            desk.ui.theme(dark)
+            desk.load_paper()
         desk.home()
         log("done",gc.mem_free())
+    if display_only:
+        return
     import connectivity
     import _thread
     def wait_network():

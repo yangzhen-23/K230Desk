@@ -2,13 +2,25 @@
 
 [返回项目首页](../README.md)
 
-## 电脑端
+## 二维桌宠
+
+| 检查范围 | 验证结果 |
+| --- | --- |
+| 电脑端回归 | 在 Windows、CPython 3.12.7 下运行 `python -B -m unittest discover -s tests`，112 项全部通过。覆盖桌宠交互、语音请求、指令匹配、天气选城与重试、游戏、打包和升级等。网络请求与硬件交互使用模拟接口。 |
+| 待机和拖动 | 模拟时钟每步前进 100 ms，累计 24 小时，出现 18 种状态。再模拟 500 次拖动和抛放，坐标与帧号均在边界内。 |
+| 启动自检 | 电脑端用模拟屏幕运行 `ocean_test.run(desk, True)`，检查挥手、行走、昼夜、双击对话、模拟回复、文字打开图书、五子棋和贪吃蛇。自检结束后验证了欢迎语及首次点击挥手。 |
+| MicroPython 编译 | 使用两版 `mpy-cross` 检查入口和板端模块，32 个文件均通过。 |
+| 安装包 | 122 个文件，逐项比较了打包清单和源文件，ZIP 完整性检查通过。 |
+
+上述模拟时间与绘制速度由电脑环境产生。板端启动情况请查看当次自检日志中的 `mode display` 和各场景结果。下方旧版记录用于追溯硬件测试。
+
+## 旧版电脑端记录
 
 使用 Windows、CPython 3.12.7，在仓库根目录运行 `python -B -m unittest discover -s tests`。本次共 82 项通过。测试使用临时目录和模拟硬件接口，覆盖翻页与触摸、阅读进度、游戏规则、图集遮罩、语音请求格式、视觉结果处理、网络配置、安装与备份。
 
 另用本机的 Argos 英译中模型运行 `python -B -S -X utf8 tools/local_translator/server.py --self-test`。本机 HTTP 回环请求将 “The camera is ready.” 译为“摄像头准备好了”。这一步只测了电脑端服务。
 
-## 桌面和麦克风
+## 旧版桌面和麦克风
 
 测试板为 01Studio K230 1G，CanMV v1.8-0，ST7701，800 × 480。自检把触摸事件送入桌面的事件处理函数，在板上完成绘制并保存帧缓冲区。实际手指操作的触摸精度需要现场检查。[自检代码](../board/ocean_test.py) · [板端日志](ocean.txt)
 
@@ -40,11 +52,12 @@
 
 ## 在自己的板卡上复测
 
-在 `/sdcard/kdesk/` 下创建一个空标记文件，再重新上电。桌面在启动时删除对应标记，测试只执行一次。
+在 `/sdcard/kdesk/` 下创建下表中的标记文件，重新上电。桌面读取并删除标记，每个标记只生效一次。
 
-| 标记 | 前置条件 | 输出 |
-| --- | --- | --- |
-| `yzcheck.start` | 配套模型、库和例程图片齐全 | `yzcheck.log` 追加一组结果，并写入 `yzcheck_*.jpg` |
-| `oceancheck.start` | 板上已配置格式有效的 `deepseek.key`，网络检查另需 Wi-Fi | 重写 `oceancheck.log` 和 `oceancheck_*.jpg`，短暂采集麦克风后使用模拟结果 |
+| 文件与内容 | 行为 |
+| --- | --- |
+| `oceancheck.start`，用纯 ASCII 写入 `K230Desk 2D pet check` | 仅做显示、模拟触控、动作和应用检查。日志含 `mode display`，跳过录音与联网检查。 |
+| `oceancheck.start`，空文件 | 完整检查。另含短暂麦克风采集、模拟转写和 TLS 握手检查。需配置密钥和 Wi-Fi。 |
+| `yzcheck.start`，空文件 | 用配套模型、库和例程图片检查 KPU，结果追加至 `yzcheck.log`，并写入 `yzcheck_*.jpg`。 |
 
-桌面自检结束后，网络线程还会等待约 45 秒。Windows 下等桌面稳定后运行 `python tools/install_ocean.py --check`，可将桌面自检日志和截图读到 `preview/ocean_device/`。检查最新日志里的各项结果。`done` 后的数值是当时的可用堆内存，个别检查出现异常时也可能写出该行。
+Windows 下等桌面出现后运行 `python tools/install_ocean.py --check`，可将 `oceancheck.log` 和本次日志中列出的截图读到 `preview/ocean_device/`。完整模式还会等待网络约 45 秒。注意核对每个场景的 `sprites True`、`mock reply True`、`reader command True`、`stones 2` 和 `snake moved (10, 6)`。若出现异常，查看对应的检查项。`done` 后的数字是当时可用的堆内存。

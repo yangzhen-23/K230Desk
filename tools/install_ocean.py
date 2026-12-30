@@ -91,7 +91,7 @@ def install(target):
             directory, _, filename = name.rpartition("/")
             if directory not in ("kdesk", "kdesk/apps"):
                 continue
-            if not filename.endswith((".py", ".jpg", ".rle", ".der")) or any(
+            if (filename != "PET-CREDITS.txt" and not filename.endswith((".py", ".jpg", ".rle", ".der"))) or any(
                     char in filename for char in ("\\", ":", "..")):
                 continue
             new = release.read(name)

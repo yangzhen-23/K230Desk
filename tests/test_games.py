@@ -2,17 +2,59 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "board"), str(ROOT / "board" / "apps")]
 import app_gomoku as go
 import app_snake as snake
+import desktop
 from desk_ui import UI
 
 
 def desk():
     return SimpleNamespace(uptime=0, clock=SimpleNamespace(alert=False))
+
+
+class GameMenuTests(unittest.TestCase):
+    def test_launch_play_and_return_through_the_guide(self):
+        with patch.object(desktop, "ROOT", str(ROOT / "board")), patch.object(desktop.Desk, "load_paper"):
+            device = desktop.Desk(Mock())
+
+        def tap(x, y):
+            device.touch("tap", x, y)
+            device.touch("release", 0, 0)
+
+        def launch(x, name):
+            tap(210, 431)
+            device.step(300)
+            tap(571, 80)
+            self.assertEqual(device.page.tab, 2)
+            tap(x, 147)
+            self.assertEqual(device.name, name)
+
+        def back():
+            tap(48, 35)
+            self.assertEqual(device.name, "home")
+            self.assertIsNone(device.page.drawer)
+
+        launch(448, "app_gomoku")
+        self.assertFalse(device.page.moves)
+        tap(*go._xy(go._at(7, 7)))
+        self.assertEqual(device.page.moves, [go._at(7, 7)])
+        device.step(device.page.interval)
+        device.draw()
+        self.assertEqual(len(device.page.moves), 2)
+        back()
+
+        launch(650, "app_snake")
+        self.assertEqual(device.page.state, "ready")
+        tap(656, 193)
+        self.assertEqual(device.page.state, "running")
+        device.step(device.page.interval)
+        device.draw()
+        self.assertEqual(device.page.body[0], (9, 6))
+        back()
 
 
 class GomokuTests(unittest.TestCase):

@@ -7,13 +7,8 @@ PACKAGE = ROOT / "YZ_K230_Ocean_SD.zip"
 
 # A working directory can contain device screenshots, network profiles and books.
 # Select release assets by name so that none of those files end up in the ZIP.
-ASSETS = ["deepseek.der", "fish.rle"]
-ASSETS += [f"fish{i}.jpg" for i in range(12)]
-ASSETS += [
-    f"{theme}{suffix}.jpg"
-    for theme in ("dawn", "night")
-    for suffix in ("", "_grid", "_ai", "_games", "_sea")
-]
+ASSETS = ["deepseek.der", "dify.der", "pet.rle", "PET-CREDITS.txt", "dawn_pier.jpg", "night_pier.jpg"]
+ASSETS += [f"pet{i:03}.jpg" for i in range(80)]
 
 
 def package_files():
@@ -31,9 +26,10 @@ def package_files():
 def pack():
     files = package_files()
     required = {
-        "kdesk/desktop.py", "kdesk/desk_ui.py", "kdesk/layout.py",
+        "kdesk/desktop.py", "kdesk/desk_ui.py", "kdesk/pet_frames.py",
         "kdesk/deepseek.py", "kdesk/voice_input.py", "kdesk/translate.py",
-        "kdesk/whale.py", "kdesk/ocean_chat.py", "kdesk/sea.py",
+        "kdesk/weather.py", "kdesk/weather_app.py", "kdesk/weather_cities.py", "kdesk/dify.der",
+        "kdesk/pet_commands.py", "kdesk/pier.py", "kdesk/whale.py", "kdesk/ocean_chat.py", "kdesk/sea.py",
         "kdesk/ai_view.py", "kdesk/ai_objects.py", "kdesk/ai_hands.py",
         "kdesk/ai_faces.py", "kdesk/connectivity.py", "kdesk/kpu_test.py",
         "kdesk/ocean_test.py", "kdesk/apps/app_counter.py",

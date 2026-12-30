@@ -28,22 +28,26 @@ class DistributionTests(unittest.TestCase):
         self.enterContext(redirect_stdout(StringIO()))
         (self.root / "books").mkdir(parents=True)
         shutil.copytree(PROJECT / "board", self.root / "board",
-                        ignore=shutil.ignore_patterns("*.key*", "*.json*", "*.txt", "__pycache__"))
+                        ignore=shutil.ignore_patterns("*.key*", "*.json*", "theme.txt", "__pycache__"))
         for name in ("main.py", "books/山湖来信.txt"):
             shutil.copyfile(PROJECT / name, self.root / name)
 
     def test_package_skips_private_files_and_preserves_previous_build_on_failure(self):
         for name in ("board/deepseek.key", "board/networks.json", "board/oceancheck_home.jpg",
+                     "board/weather.key", "board/weather_city0.json", "board/weather_city1.json",
                      "board/theme.txt", "books/notes.txt"):
             (self.root / name).write_bytes(b"private test data")
         pack.pack()
         previous = self.archive.read_bytes()
         with ZipFile(self.archive) as archive:
             self.assertIn("kdesk/apps/app_snake.py", archive.namelist())
+            self.assertIn("kdesk/weather_app.py", archive.namelist())
+            self.assertIn("kdesk/weather_cities.py", archive.namelist())
+            self.assertIn("kdesk/dify.der", archive.namelist())
             self.assertIn("books/山湖来信.txt", archive.namelist())
             for name in archive.namelist():
                 self.assertNotEqual(archive.read(name), b"private test data", name)
-        (self.root / "board/fish11.jpg").unlink()
+        (self.root / "board/pet079.jpg").unlink()
         with self.assertRaises(FileNotFoundError):
             pack.pack()
         self.assertEqual(self.archive.read_bytes(), previous)

@@ -1,14 +1,13 @@
 """Voice-first DeepSeek conversation displayed above the desktop companion."""
 from math import sin
 from desk_ui import WHITE, inside, text_width
-from whale import idle, ease, sparkle
-from sea import Sea
+from whale import Companion
+from pier import INK, TEAL, PAPER, control, plaque
 from voice_input import Recorder
 import deepseek
+import pet_commands
+import weather
 
-BLUE = (17, 87, 196)
-NAVY = (19, 39, 88)
-ICE = (193, 237, 255)
 _BUS = None
 
 
@@ -25,6 +24,12 @@ def wrap(text):
             advance = text_width(ch, 22)+1
             if width + advance > limit:
                 cut = space if space > len(line)//2 else len(line)
+                # Keep a closing mark with the preceding character, even at a page break.
+                while cut > 1:
+                    following = ch if cut == len(line) else line[cut]
+                    if following not in "，。、！；：？）】》”’…" and line[cut-1] not in "（【《“‘":
+                        break
+                    cut -= 1
                 lines.append(line[:cut].strip())
                 line = line[cut:].lstrip()
                 width = text_width(line,22)+len(line)
@@ -38,60 +43,38 @@ def wrap(text):
     return lines or [""]
 
 
-def _work(question, history, mailbox):
+def _work(question, history, mailbox, weather_key=None):
     global _BUS
     try:
-        deepseek.ask(question, history, mailbox)
+        if weather_key:
+            weather.ask(question, weather_key, mailbox)
+        else:
+            deepseek.ask(question, history, mailbox)
     finally:
         _BUS = None
 
 
-def bubble(u, ms, dark):
-    surface, trim = ((19,40,86), (128,207,251)) if dark else ((250,253,255), (113,195,241))
-    u.rect(105,70,590,119,trim,30)
-    u.rect(105,132,590,46,trim)
-    # A travelling scalloped waterline and a trail of air bubbles.
-    for x in range(123, 678, 6):
-        y = 184 + int(5*sin(x*.052-ms*.0027))
-        u.circle(x, y, 18, trim)
-    u.rect(107,72,586,117,surface,28)
-    for x in range(123, 678, 6):
-        y = 184 + int(5*sin(x*.052-ms*.0027))
-        u.circle(x, y-1, 16, surface)
-    u.rect(107,128,586,55,surface)
-    u.circle(418,213,10,trim)
-    u.circle(418,213,8,surface)
-    u.circle(405,229,5,surface)
-
-
-def microphone(u,x,y,tint):
-    u.rect(x-6,y-14,12,20,tint,6)
-    u.rect(x-1,y+9,3,7,tint)
-    u.rect(x-6,y+15,13,2,tint)
-    for side in (-1,1):
-        u.rect(x+side*10-1,y-4,3,8,tint,1)
-        u.img.draw_line(x+side*10,y+3,x+side*6,y+9,color=tint,thickness=3)
-    u.rect(x-6,y+8,13,3,tint,1)
-
-
 class Chat:
-    interval = 60
+    interval = 55
 
-    def __init__(self, desk):
+    def __init__(self, desk, listen=False):
         self.desk = desk
-        self.dark = desk.ui.dark
-        self.sea = Sea(desk.root, self.dark)
+        self.fish = Companion(desk, desk.root)
         self.history = []
+        self.weather_query = False
         self.rec = Recorder()
         self.pending = self.keyboard = None
         self.question = ""
+        self.auto_at = None
         self.greet()
-        self.reaction = None
-        self.previous = None
-        self.entered = None
+        if listen:
+            self.listen()
 
     def greet(self):
-        self.show("你好，我是大肥鱼！\n点「说话」问我，识别后点「发送」。", "DeepSeek")
+        if weather.installed():
+            self.show("想查天气？说“武汉明天要带伞吗”\n或输入 weather wuhan。", "大肥鱼")
+            return
+        self.show("想聊什么？也可以说\n“打开相机”或“陪我下五子棋”。", "大肥鱼")
 
     def show(self, text, title):
         self.title = title
@@ -99,56 +82,102 @@ class Chat:
         self.page = 0
 
     def close(self):
+        self.auto_at = None
         self.rec.close()
         self.history = []
         self.question = ""
 
+    def listen(self):
+        self.auto_at = None
+        self.rec = Recorder()
+        self.rec.start("auto")
+        if self.rec.active:
+            self.fish.play("listen")
+        else:
+            self.desk.toast(self.rec.status)
+
+    def perform(self, action):
+        if action in self.desk.apps:
+            self.desk.open(action)
+        else:
+            self.desk.home()
+            self.desk.page.perform(action)
+
     def _send(self):
         global _BUS
+        self.auto_at = None
+        if not self.question.strip() or self.pending is not None:
+            return
+        action = pet_commands.local(self.question)
+        if action:
+            self.perform(action)
+            return
         if _BUS is not None:
             self.desk.toast("上一条请求仍在处理")
             return
-        if not self.question.strip() or self.pending is not None:
-            return
         try:
             import _thread
-            deepseek.check_ready()
+            key = weather.key_for(self.question)
+            self.weather_query = bool(key)
+            if not key:
+                deepseek.check_ready()
             self.pending = []
             _BUS = self.pending
-            _thread.start_new_thread(_work, (self.question,self.history[:],self.pending))
-            self.show("让我想一想…","DeepSeek")
+            _thread.start_new_thread(_work, (self.question, self.history[:], self.pending, key))
+            self.show("正在查天气…" if key else "让我想一想…", "大肥鱼")
+            self.fish.play("think")
         except Exception as error:
             self.pending = _BUS = None
             self.desk.toast(str(error) if isinstance(error, deepseek.ServiceError) else "暂时无法发送")
 
-    def _poll(self):
+    def tick(self):
+        now = self.desk.uptime
+        self.fish.tick(True)
         if self.rec.active:
             result = self.rec.poll()
             if result:
                 self.question = result
                 self.show(result, "你说")
+                self.auto_at = now+1800
+                self.fish.play("idle")
             elif not self.rec.active:
                 self.desk.toast(self.rec.status or "没听清，请再说一次")
-        if self.pending:
+                self.fish.play("idle")
+            elif self.fish.action=="idle":
+                self.fish.play("listen" if self.rec.recording else "think")
+        elif self.auto_at is not None and now>=self.auto_at:
+            self._send()
+        elif self.pending:
             answer, error = self.pending[0]
             self.pending = None
             if error:
                 self.desk.toast(error)
-                self.show(self.question,"你说")
-            else:
-                self.history.append((self.question,answer))
-                self.history = self.history[-2:]
+                self.show(self.question, "你说")
+                self.fish.play("idle")
+                return
+            if self.weather_query:
                 self.question = ""
-                self.show(answer,"大肥鱼")
-                self.reaction = self.desk.uptime
+                self.show(answer, "天气  /  Open-Meteo")
+                self.fish.play(weather.motion(answer))
+                return
+            action = pet_commands.decode(answer, self.question)
+            if action:
+                self.perform(action)
+                return
+            self.history.append((self.question,answer))
+            self.history = self.history[-2:]
+            self.question = ""
+            self.show(answer, "大肥鱼")
+            self.fish.play("wave")
+        elif self.pending is not None and self.fish.action=="idle":
+            self.fish.play("think")
 
     def _edit(self):
         from keyboard_ui import Keyboard
+        self.auto_at = None
         self.keyboard = Keyboard(self.question, 300)
 
     def tap(self, x, y):
-        if self.entered is None or self.desk.uptime-self.entered < 450:
-            return
         if self.keyboard:
             if inside(x,y,660,10,120,54):
                 self.keyboard = None
@@ -160,39 +189,38 @@ class Chat:
                 else:
                     self.greet()
             return
-        left = inside(x,y,46,373,220,80)
-        right = inside(x,y,534,373,220,80)
+        left = inside(x,y,108,397,213,80)
+        right = inside(x,y,476,397,216,80)
         if self.rec.active:
             if left:
                 self.rec.close()
+                self.fish.play("idle")
             elif right and self.rec.recording:
                 self.rec.stop()
             return
         if self.pending is not None:
             return
-        if inside(x,y,652,6,140,60):
-            self.dark = not self.dark
-            self.sea = Sea(self.desk.root,self.dark)
-        elif inside(x,y,102,66,596,157) or (len(self.lines)>4 and 93<=y<149):
+        if inside(x,y,130,15,540,164) or (len(self.lines)>4 and 73<=y<145):
+            self.auto_at = None
             pages = (len(self.lines)+3)//4
             if pages>1:
                 self.page = (self.page + (-1 if x<400 else 1))%pages
             elif self.question:
                 self._edit()
         elif left:
-            self.rec = Recorder()
-            self.rec.start("auto")
-            if not self.rec.active:
-                self.desk.toast(self.rec.status)
+            if self.auto_at is not None:
+                self.auto_at = None
+            else:
+                self.listen()
         elif right:
             if self.question:
                 self._send()
             else:
                 self._edit()
-        elif self.question and inside(x,y,544,304,200,62):
+        elif self.question and inside(x,y,327,398,146,76):
             self._edit()
-        elif inside(x,y,312,238,176,232):
-            self.reaction = self.desk.uptime
+        elif inside(x,y,300,190,200,196):
+            self.fish.play("cheer")
 
     def _typing(self,u):
         u.button(660,10,120,54,"取消")
@@ -203,78 +231,56 @@ class Chat:
         u.text(50,126,value+"|",22)
         self.keyboard.draw(u)
 
-    def _fish(self,u,ms):
-        t = ms-self.reaction if self.reaction is not None else 2000
-        pose = idle(ms)
-        y = 238+int(4*sin(ms*.003))
-        if t<1350:
-            pose = 10 + t//135
-            sparkle(u,475,290,6)
-            sparkle(u,332,254,4)
-        if self.desk.sprites is not None:
-            self.desk.sprites.draw(u,pose,400,y)
-
-    def _controls(self,u,ms):
+    def _controls(self,u):
         if self.pending is not None:
             for j in range(3):
-                u.circle(610+j*22,410+int(6*sin(ms*.009+j)),5,WHITE)
+                u.circle(376+j*24,430+int(6*sin(self.desk.uptime*.009+j)),6,INK)
         elif self.rec.active:
-            u.button(48,378,216,70,"取消",NAVY,WHITE)
-            u.button(536,378,216,70,"结束录音" if self.rec.recording else "识别中…",
-                     (190,53,83) if self.rec.recording else NAVY,WHITE)
+            control(u,117,404,195,"取消")
+            control(u,488,404,195,"说好了" if self.rec.recording else "转写中…",True)
+        elif self.question:
+            auto = self.auto_at is not None
+            control(u,117,404,195,"暂停发送" if auto else "重说")
+            control(u,336,404,128,"修改")
+            control(u,488,404,195,"立即发送" if auto else "发送",True)
+            if auto:
+                width = max(0,min(155,(self.auto_at-self.desk.uptime)*155//1800))
+                u.rect(508,446,width,4,TEAL,2)
         else:
-            u.rect(48,378,216,70,BLUE,34)
-            microphone(u,115,412,WHITE)
-            u.text(144,413,"说话",25,WHITE)
-            if self.question:
-                u.button(554,310,180,52,"编辑问题",NAVY,WHITE,20)
-                u.button(536,378,216,70,"发送",BLUE,WHITE,25)
-            else:
-                u.button(536,378,216,70,"键盘输入",NAVY,WHITE)
+            control(u,117,404,195,"说话",True,"mic")
+            control(u,488,404,195,"键盘输入")
 
     def draw(self,u):
         ms = self.desk.uptime
-        if self.entered is None:
-            import image
-            self.previous = image.Image(800,480,image.RGB565)
-            self.previous.draw_image(u.img,0,0)
-            self.entered = ms
-        if ms-self.entered < 450:
-            u.img.draw_image(self.previous,0,0)
-            u.img.draw_image(self.sea.paper,0,0,alpha=int(255*ease((ms-self.entered)/450)))
-            self._fish(u,ms)
-            return
-        self.previous = None
-        self._poll()
-        self.sea.draw(u,ms)
+        self.desk.background(u)
+        u.back(True)
         if self.keyboard:
             self._typing(u)
             return
-        self._fish(u,ms)
-        self._controls(u,ms)
-        u.button(660,10,124,52,"切换晨光" if self.dark else "切换星夜",NAVY,WHITE,19)
-        title = "语音识别" if self.rec.active else self.title
-        if title != "DeepSeek":
-            title = "DeepSeek  ·  "+title
-        u.rect(272,10,256,46,NAVY,22)
-        u.text(400,33,title,20,WHITE,"center")
-        bubble(u,ms,self.dark)
-        text = WHITE if self.dark else NAVY
+        self.fish.draw(u)
+        self._controls(u)
+        plaque(u,121,13,558,147,PAPER,24)
+        u.circle(400,162,9,INK)
+        u.circle(400,160,7,PAPER)
         if self.rec.active:
-            u.text(400,116,self.rec.status,23,text,"center")
-            for j in range(27):
-                h = 5+int(24*abs(sin(j*.4+ms*.008)*sin(j*.12)))
-                u.rect(292+8*j,158-h//2,4,h,ICE if self.dark else BLUE,2)
-        else:
-            start = self.page*4
-            lines = self.lines[start:start+4]
-            for i,line in enumerate(lines):
-                if len(lines) >= 3:
-                    u.text(139,133-13*(len(lines)-1)+i*26,line,22,text)
-                else:
-                    u.text(400,133-13*(len(lines)-1)+i*26,line,22,text,"center")
-            if len(self.lines)>4:
-                u.button(699,93,92,56,"下一页",NAVY,WHITE,18)
-                u.button(9,93,92,56,"上一页",NAVY,WHITE,18)
-                u.button(699,158,92,38,"%d / %d" % (self.page+1,(len(self.lines)+3)//4),
-                         NAVY,WHITE,16)
+            u.text(400,55,self.rec.status,23,INK,"center")
+            for j in range(25):
+                level = self.rec.level if self.rec.recording else 24
+                h = 5+int(.52*level*abs(sin(j*.4+ms*.008)*sin(j*.13)))
+                u.rect(278+10*j,107-h//2,5,h,TEAL,2)
+            return
+        pages = (len(self.lines)+3)//4
+        title = self.title
+        if pages>1:
+            title += "   %d / %d" % (self.page+1,pages)
+            u.button(11,80,98,55,"上一页",INK,WHITE,18)
+            u.button(691,80,98,55,"下一页",INK,WHITE,18)
+        u.text(400,34,title,17,TEAL,"center")
+        start = self.page*4
+        lines = self.lines[start:start+4]
+        for i,line in enumerate(lines):
+            y = 98-13*(len(lines)-1)+i*26
+            if len(lines) >= 3:
+                u.text(139,y,line,22,INK)
+            else:
+                u.text(400,y,line,22,INK,"center")

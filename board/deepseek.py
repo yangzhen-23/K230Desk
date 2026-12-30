@@ -2,6 +2,7 @@
 
 import json
 import struct
+import pet_commands
 
 HOST = "api.deepseek.com"
 KEY_FILE = "/sdcard/kdesk/deepseek.key"
@@ -40,25 +41,27 @@ def check_ready():
     _credentials()
 
 
-def _secure(sock):
+def _secure(sock, host=None, ca_file=None):
+    host = host or HOST
+    ca_file = ca_file or CA_FILE
     try:
         import ssl
     except ImportError:
         import ussl as ssl
     try:
-        with open(CA_FILE, "rb") as f:
+        with open(ca_file, "rb") as f:
             root = f.read()
     except OSError:
-        raise ServiceError("缺少 deepseek.der，请重新安装")
+        raise ServiceError("缺少 " + ca_file.split("/")[-1] + "，请重新安装")
     try:
         # CanMV v1.8 exposes SSLContext but takes CA data via module-level wrap_socket.
         if hasattr(ssl, "SSLContext") and hasattr(ssl.SSLContext, "load_verify_locations"):
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             context.verify_mode = ssl.CERT_REQUIRED
             context.load_verify_locations(cadata=root)
-            return context.wrap_socket(sock, server_hostname=HOST)
+            return context.wrap_socket(sock, server_hostname=host)
         return ssl.wrap_socket(sock, cert_reqs=ssl.CERT_REQUIRED, cadata=root,
-                               server_hostname=HOST)
+                               server_hostname=host)
     except (AttributeError, TypeError):
         raise ServiceError("当前固件不支持证书验证")
     except (OSError, ValueError):
@@ -89,7 +92,7 @@ def _read_exact(stream, size):
     return data
 
 
-def _reply(stream):
+def _reply(stream, http_errors=None):
     # CanMV's requests module lacks CA selection and some versions reject
     # chunked responses. DeepSeek can use either HTTP message framing.
     status = int(stream.readline().split()[1])
@@ -100,6 +103,8 @@ def _reply(stream):
                   403: "请检查 DeepSeek 接口权限",
                   429: "请求频繁，请稍后再试",
                   503: "服务繁忙，请稍后再试"}
+        if http_errors is not None:
+            errors = http_errors
         raise ServiceError(errors.get(status, "服务请求失败，HTTP %d" % status))
     length = None
     chunked = False
@@ -137,23 +142,73 @@ def _reply(stream):
 
 
 def _post(path, kind, parts, cancelled=None):
+    return post_https(HOST, CA_FILE, _credentials(), path, kind, parts, cancelled)
+
+
+_last_address = {}
+
+
+def _connect(host, timeout, trace=None):
     import socket
-    key = _credentials()
-    length = sum(len(part) for part in parts)
-    address = socket.getaddrinfo(HOST, 443)[0][-1]
-    sock = socket.socket()
+    import sys
     try:
-        sock.settimeout(20)
-        sock.connect(address)
-        sock = _secure(sock)
+        records = socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM)
+    except (OSError, RuntimeError):
+        raise ServiceError("域名解析失败，请检查 Wi-Fi")
+
+    # CanMV returns mutable sockaddr buffers. Keep them intact for connect().
+    addresses = []
+    for record in records:
+        address = record[-1]
+        if address not in addresses:
+            addresses.append(address)
+    if not addresses:
+        raise ServiceError("域名解析失败，请检查 Wi-Fi")
+    previous = _last_address.get(host)
+    if previous in addresses:
+        addresses.remove(previous)
+        addresses.insert(0, previous)
+
+    # K230's IPC socket bridge waits 2 s for connect(). Release the underlying
+    # socket before that deadline so it can service the next address.
+    dial_timeout = 1 if sys.implementation.name == "micropython" else 4
+    # Only retry TCP setup, before sending any credentials or request body.
+    for address in addresses[:4]:
+        sock = socket.socket()
+        try:
+            sock.settimeout(min(dial_timeout, timeout))
+            sock.connect(address)
+            sock.settimeout(timeout)
+            if trace is not None:
+                trace.append((address, "ok"))
+            return sock, address
+        except OSError as exc:
+            sock.close()
+            if trace is not None:
+                number = exc.args[0] if exc.args and type(exc.args[0]) is int else "fail"
+                trace.append((address, number))
+    raise ConnectError("无法连接服务，请检查网络后重试")
+
+
+class ConnectError(ServiceError):
+    """TCP failed before the request was sent."""
+
+
+def post_https(host, ca_file, key, path, kind, parts, cancelled=None,
+               http_errors=None, timeout=20, trace=None):
+    length = sum(len(part) for part in parts)
+    sock, address = _connect(host, timeout, trace)
+    try:
+        sock = _secure(sock, host, ca_file)
+        _last_address[host] = address
         header = ("POST %s HTTP/1.1\r\nHost: %s\r\n"
                   "Authorization: Bearer %s\r\nContent-Type: %s\r\n"
                   "Content-Length: %d\r\nAccept: application/json\r\n"
-                  "Connection: close\r\n\r\n") % (path, HOST, key, kind, length)
+                  "Connection: close\r\n\r\n") % (path, host, key, kind, length)
         _write(sock, header.encode(), cancelled)
         for part in parts:
             _write(sock, part, cancelled)
-        return _reply(sock)
+        return _reply(sock, http_errors)
     finally:
         sock.close()
 
@@ -189,8 +244,11 @@ def ask(text, history, out):
         question = text.strip()
         if not question:
             raise ServiceError("请先说出问题")
-        messages = [{"role": "system", "content":
-                     "你是大肥鱼。用用户的语言简短、亲切地回答，尽量在100字内，使用纯文本。"}]
+        routing = pet_commands.routing_prompt(question)
+        prompt = ("你是住在这台小终端里的桌宠大肥鱼。用户能让你做动作、切换昼夜、"
+                  "打开相机、AI视觉、图书、翻译、五子棋或贪吃蛇等应用。你只收到文字，"
+                  "不要虚构看到的画面或已执行的操作。用用户的语言自然回答，尽量在100字内，使用纯文本。")
+        messages = [{"role": "system", "content": prompt + routing}]
         for q, a in history[-2:]:
             messages.append({"role": "user", "content": q[:300]})
             messages.append({"role": "assistant", "content": a[:400]})
@@ -205,6 +263,9 @@ def ask(text, history, out):
             raise ServiceError("没有收到文字回复")
         if choice.get("finish_reason") == "length":
             value += "…"
+        if value.startswith(pet_commands.MARKER):
+            if not routing or not pet_commands.decode(value, question):
+                raise ServiceError("我没听懂这个指令，换种说法试试")
         answer, error = value, ""
     except ServiceError as exc:
         error = str(exc)

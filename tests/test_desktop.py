@@ -15,6 +15,11 @@ from preferences import _days
 from ocr_reader import _reading_order
 
 
+def tap(desk, x, y):
+    desk.touch("tap", x, y)
+    desk.touch("release", 0, 0)
+
+
 class DesktopTests(unittest.TestCase):
     def test_ui_routes_and_extension(self):
         display = Mock()
@@ -22,31 +27,44 @@ class DesktopTests(unittest.TestCase):
             d = desktop.Desk(display)
             d.draw()
             self.assertEqual(d.name,'home')
-            self.assertEqual(tuple(d.page.items[:6]),desktop.FIRST)
-            self.assertFalse(set(d.page.items).intersection(desktop.DOCK))
-            self.assertEqual(d.page.count,3)
-            d.touch('tap',702,123)
-            d.touch('move',418,125)
-            d.touch('release',0,0)
+            self.assertIsNone(d.page.drawer)
+            self.assertIn("app_counter", d.apps)
+            self.assertEqual(d.page.groups, [
+                ("camera", "album", "reader", "paint", "weather"),
+                ("detect", "classify", "face", "hands", "ocr", "scan"),
+                ("app_gomoku", "app_snake"),
+                ("clock", "translate", "calc", "app_counter", "wifi", "settings"),
+            ])
+            self.assertCountEqual([app for group in d.page.groups for app in group],
+                                  set(d.apps) - {"assistant", "date"})
+            tap(d, 210, 431)
+            d.step(300)
             d.draw()
-            self.assertEqual(d.index,1)
-            self.assertEqual(d.name,'home')
-            self.assertIn('app_counter',d.apps)
-            self.assertEqual(tuple(d.page.items[6:12]), desktop.SECOND)
-            self.assertEqual(tuple(d.page.items[12:]), desktop.GAMES)
-            d.touch('tap',698,220)
-            d.touch('release',0,0)
-            d.touch('tap',400,381)
+            self.assertEqual(d.page.drawer, "apps")
+            tap(d, 660, 80)
+            self.assertEqual(d.page.tab, 3)
+            tap(d, 650, 221)
+            self.assertEqual(d.name, "app_counter")
+            tap(d, 400, 381)
             d.draw()
             self.assertEqual(d.page.count,1)
-            d.touch('tap',54,32)
-            self.assertEqual(d.index,1)
-            d.touch('tap',414,115)
-            d.touch('move',661,115)
-            d.touch('release',0,0)
-            self.assertEqual(d.index,0)
-            d.touch('tap',568,220)
-            d.touch('release',0,0)
+            tap(d, 54, 32)
+            self.assertEqual(d.name, "home")
+            self.assertIsNone(d.page.drawer)
+            # A left swipe on the scene opens the guide. Swiping right from
+            # the first tab wraps around to the tools.
+            d.touch("tap", 702, 123)
+            d.touch("move", 418, 125)
+            d.touch("release", 0, 0)
+            d.step(300)
+            self.assertEqual(d.page.drawer, "apps")
+            self.assertEqual(d.page.tab, 0)
+            d.touch("tap", 414, 147)
+            d.touch("move", 661, 147)
+            d.touch("release", 0, 0)
+            self.assertEqual(d.page.tab, 3)
+            tap(d, 448, 221)
+            self.assertEqual(d.name, "calc")
             for x,y in ((394,194),(724,350),(504,194),(724,428)):
                 d.touch('tap',x,y)
             self.assertEqual(d.page.calc.display,'15')
@@ -68,28 +86,38 @@ class DesktopTests(unittest.TestCase):
             d.touch("tap",400,282)
             self.assertFalse(d.clock.alert)
 
-    def test_dock_and_page_limits(self):
+    def test_shortcuts_tabs_and_cancelled_drags(self):
         with patch.object(desktop.Desk, "load_paper"), patch.object(desktop, "ROOT", str(ROOT/"board")):
             d = desktop.Desk(Mock())
             d.open = Mock()
-            for x, name in zip((244,348,452,556),("camera","reader","clock","settings")):
-                d.touch("tap",x,390)
-                d.open.assert_called_with(name)
+            tap(d, 678, 42)
+            d.open.assert_called_once_with("wifi")
             d.open.reset_mock()
-            for x,target in ((538,0),(568,1),(598,2)):
-                d.touch("tap",x,295)
-                d.touch("release",0,0)
-                self.assertEqual(d.index,target)
-            for dx,dy in ((-120,6),(0,65),(22,24)):
-                d.touch("tap",568,116)
-                d.touch("move",568+dx,116+dy)
-                d.touch("release",0,0)
-                self.assertEqual(d.index,2)
+            tap(d, 400, 428)
+            d.open.assert_called_once_with("assistant", True)
+            d.open.reset_mock()
+            tap(d, 210, 431)
+            d.step(300)
+            for target, x in enumerate((391, 481, 571, 661)):
+                tap(d, x, 80)
+                self.assertEqual(d.page.tab, target)
+            for dx, dy in ((-120, 6), (0, 65), (22, 24)):
+                d.touch("tap", 448, 147)
+                d.touch("move", 448+dx, 147+dy)
+                d.touch("release", 0, 0)
+                self.assertEqual(d.page.tab, 0)
             d.open.assert_not_called()
-            for x,game in zip((438,568),desktop.GAMES):
-                d.touch("tap",x,116)
-                d.touch("release",0,0)
-                d.open.assert_called_with(game)
+            tap(d, 735, 80)
+            self.assertIsNone(d.page.drawer)
+            for tab, x, y, app in ((391, 448, 147, "camera"), (391, 448, 221, "reader"),
+                                   (661, 448, 147, "clock"), (661, 650, 295, "settings")):
+                tap(d, 210, 431)
+                d.step(300)
+                tap(d, tab, 80)
+                tap(d, x, y)
+                d.open.assert_called_once_with(app)
+                d.open.reset_mock()
+                self.assertIsNone(d.page.drawer)
 
     def test_stopwatch(self):
         c=Clocks()
@@ -105,19 +133,21 @@ class DesktopTests(unittest.TestCase):
         device = Mock()
         device.EVENT_UP, device.EVENT_DOWN = 1, 2
         def point(event, x):
-            return [SimpleNamespace(event=event,x=x,y=116)]
+            return [SimpleNamespace(event=event,x=x,y=147)]
         device.return_value.read.side_effect = [
             point(2,694),point(3,608),point(3,494),point(1,490),
-            point(2,567),(),()]
+            point(2,448),(),()]
         with patch.dict(sys.modules, machine=SimpleNamespace(TOUCH=device)), \
              patch.object(desktop, "time", SimpleNamespace(ticks_diff=lambda a,b:a-b)), \
              patch.object(desktop.Desk, "load_paper"), patch.object(desktop, "ROOT",str(ROOT/"board")):
             desk = desktop.Desk(Mock())
             desk.open = Mock()
+            tap(desk, 210, 431)
+            desk.step(300)
             source = desktop.TouchInput(0)
             for tick in (1,25,55,72,211,240):
                 source.poll(desk,tick)
-            self.assertEqual(desk.index,1)
+            self.assertEqual(desk.page.tab, 1)
             desk.open.assert_not_called()
             source.poll(desk,331)
             desk.open.assert_called_once_with("detect")
